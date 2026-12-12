@@ -9,15 +9,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.constants import NUTRITION_CSV_PATH, SAM3_CHECKPOINT_PATH, UPLOAD_DIR
 from src.db import Base, engine, SessionLocal
 from src.models.db_models import Food, MealSnapshot
-from src.models.sam3 import load_sam3_model
+from src.models.efficient_sam3 import load_sam3_model
 from src.routers import (
-    analysis, 
-    foods, 
-    images, 
-    meals, 
-    menu, 
-    nutrition, 
-    patients, 
+    analysis,
+    foods,
+    images,
+    meals,
+    menu,
+    nutrition,
+    patients,
     uploads,
 )
 
@@ -70,7 +70,7 @@ def _cleanup_snapshots() -> None:
         db.commit()
     finally:
         db.close()
-    
+
     # Delete all meal snapshots from disk.
     if UPLOAD_DIR.exists():
         shutil.rmtree(UPLOAD_DIR)
@@ -112,10 +112,10 @@ def _load_nutrition_dataset() -> None:
                 # Skip the food if we have already seen its name.
                 if food_name in foods_dict:
                     continue
-                    
+
                 # Store the food if we have not seen its name.
                 foods_dict[food_name] = _create_food(food_name, short_name, row)
-            
+
             # Create a list of the foods to add to the database.
             foods_to_add = list(foods_dict.values())
 

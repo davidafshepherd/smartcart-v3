@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from src.constants import BACKEND_DIR
 from src.db import get_db
 from src.models.db_models import Food
-from src.models.sam3 import (
+from src.models.efficient_sam3 import (
     combine_masks,
     mask_to_list,
     segment_with_points,
@@ -44,14 +44,14 @@ async def sam3_automated(
     db: Session = Depends(get_db),
 ) -> SAM3Response:
     """Runs SAM3 automated segmentation on before/after meal images.
-    
+
     For each food in the meal, runs SAM3 with the food's name as a text prompt.
     All masks returned for a food are combined into a single mask.
-    
+
     Args:
         request: Request containing image paths, food IDs, and confidence threshold.
         db: SQLAlchemy database session.
-        
+
     Returns:
         SAM3Response containing masks for before and after images.
     """
@@ -62,15 +62,15 @@ async def sam3_automated(
     # Load the before and after images.
     before_image = _load_image(request.before_rgb_path)
     after_image = _load_image(request.after_rgb_path)
-    
+
     before_masks = []
     after_masks = []
     warnings = []
-    
+
     # Iterate over each food.
     for food_id in request.foods:
         food = foods_dict[food_id]
-        
+
         # Use the food's short name as the text prompt.
         prompt = food.short_name
 
@@ -116,7 +116,7 @@ async def sam3_automated(
         if masks.size > 0:
             combined_mask = combine_masks(masks)
             after_masks.append(FoodMask(food_id=food_id, mask=mask_to_list(combined_mask)))
-    
+
     return SAM3Response(before_masks=before_masks, after_masks=after_masks, warnings=warnings)
 
 
@@ -127,15 +127,15 @@ async def sam3_assisted_text(
     db: Session = Depends(get_db),
 ) -> SAM3Response:
     """Runs SAM3 assisted segmentation with a text prompt on before/after images.
-    
+
     Args:
         request: Request containing image paths, text prompt, food ID, and confidence threshold.
         db: SQLAlchemy database session.
-        
+
     Returns:
         SAM3Response containing masks for before and after images.
     """
-    
+
     # Fetch the food from the database.
     food = db.query(Food).filter(Food.id == request.food_id).first()
     if food is None:
@@ -143,11 +143,11 @@ async def sam3_assisted_text(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Food {request.food_id} not found.",
         )
-    
+
     # Load the before and after images.
     before_image = _load_image(request.before_rgb_path)
     after_image = _load_image(request.after_rgb_path)
-    
+
     before_masks = []
     after_masks = []
     warnings = []
@@ -197,7 +197,7 @@ async def sam3_assisted_text(
         # Text prompt masks have shape (N, 1, H, W), squeeze to (H, W).
         mask = masks[i].squeeze(0)
         after_masks.append(FoodMask(food_id=None, mask=mask_to_list(mask)))
-    
+
     return SAM3Response(before_masks=before_masks, after_masks=after_masks, warnings=warnings)
 
 
@@ -207,16 +207,16 @@ async def sam3_assisted_points(
     request: SAM3AssistedPointsRequest,
 ) -> SAM3Response:
     """Runs SAM3 assisted segmentation with point prompts on before/after images.
-    
+
     Uses multimask_output=True and selects the mask with the highest score.
-    
+
     Args:
         request: Request containing image paths and point coordinates/labels.
-        
+
     Returns:
         SAM3Response containing masks for before and after images.
     """
-    
+
     # Load the before and after images.
     before_image = _load_image(request.before_rgb_path)
     after_image = _load_image(request.after_rgb_path)
@@ -285,7 +285,7 @@ async def sam3_assisted_points(
             best_idx = np.argmax(scores)
             best_mask = masks[best_idx]  # Shape is (H, W)
             after_masks.append(FoodMask(food_id=None, mask=mask_to_list(best_mask)))
-    
+
     return SAM3Response(before_masks=before_masks, after_masks=after_masks)
 
 
@@ -296,12 +296,12 @@ async def compute_nutrition(
     db: Session = Depends(get_db),
 ) -> ComputeNutritionResponse:
     """Computes the nutritional values of a meal.
-    
+
     Args:
-        request: A request containing the food masks in the before and after RGB 
+        request: A request containing the food masks in the before and after RGB
             images of the meal + the before and after depth images of the meal.
         db: SQLAlchemy database session.
-        
+
     Returns:
         The nutritional values of the meal and its foods.
     """
@@ -331,7 +331,7 @@ async def compute_nutrition(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to compute nutrition values: {e}.",
         )
-    
+
     # Return the nutritional values of the meal and its foods.
     return ComputeNutritionResponse(
         food_nutrition=food_nutrition,
@@ -343,27 +343,27 @@ async def compute_nutrition(
 
 def _load_image(image_path: str) -> Image.Image:
     """Loads an image.
-    
+
     Args:
         image_path: Path to the image relative to the backend directory.
-        
+
     Returns:
         The loaded PIL Image.
-        
+
     Raises:
         HTTPException: If the image is not found or cannot be loaded.
     """
 
     # Store the complete path to the image.
     full_path = BACKEND_DIR / image_path
-    
+
     # Check if the image exists.
     if not full_path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Image not found: {image_path}",
         )
-    
+
     # Return the image as a PIL Image.
     try:
         return Image.open(full_path).convert("RGB")
@@ -381,37 +381,37 @@ def _calculate_volumes(
     after_masks: List[FoodMask],
 ) -> List[FoodVolume]:
     """Calculates the consumed volume of each food in a meal.
-        
+
     Args:
         before_depth_path: Path to the pre-meal depth image.
         after_depth_path: Path to the post-meal depth image.
         before_masks: List of food masks in the before image (1 per food).
         after_masks: List of food masks in the after image (0-1 per food).
-        
+
     Returns:
         A list containing the consumed volume (cm^3) of each food in the meal.
     """
-    
+
     # Load the depth images.
     before_depth = load_depth(before_depth_path)
     after_depth = load_depth(after_depth_path)
 
     volumes = []
-    
+
     # Generate volume for each before mask.
     before_volumes = {}
     for before_mask in before_masks:
         food_id = before_mask.food_id
         before_volume = volume_from_depth_and_mask(before_depth,before_mask.mask,500.0, 500.0, 320.0, 240.0, 50)
         before_volumes[food_id] = before_volume
-    
+
     # Generate volume for each after mask.
     after_volumes = {}
     for after_mask in after_masks:
         food_id = after_mask.food_id
         after_volume = volume_from_depth_and_mask(after_depth,after_mask.mask,500.0, 500.0, 320.0, 240.0, 50)
         after_volumes[food_id] = after_volume
-    
+
     # Calculate consumed volume for each food.
     for food_id, before_volume in before_volumes.items():
         if food_id in after_volumes:
@@ -425,10 +425,10 @@ def _calculate_volumes(
         else:
             # If food has no after mask, set the consumed volume to the before volume.
             consumed_volume = before_volume
-        
+
         # Store the consumed volume of the food.
         volumes.append(FoodVolume(food_id=food_id, volume=consumed_volume))
-    
+
     # Return the consumed volumes of the foods.
     return volumes
 
@@ -449,8 +449,8 @@ def volume_from_depth_and_mask(
 
     Args:
         depth: A 2D NumPy array of the depth image
-        mask_data: Segmentation mask 
-        fx: fx 
+        mask_data: Segmentation mask
+        fx: fx
         fy: fy
         cx: cx
         cy: cy
@@ -459,7 +459,7 @@ def volume_from_depth_and_mask(
     Returns:
         float: Estimated volume of the segmented object in cubic centimeters
     """
-    
+
     mask = mask_to_bool(mask_data, depth.shape)
     depth_masked = apply_mask(depth, mask)
     points = get_3D_point_cloud(depth_masked, fx, fy, cx, cy, min_points)
@@ -467,7 +467,7 @@ def volume_from_depth_and_mask(
 
 
 def mask_to_bool(
-    mask_data: List[List[int]], 
+    mask_data: List[List[int]],
     target_shape: Tuple[int, int]
 ) -> np.ndarray:
     """Convert a segmentation mask to a boolean array matching depth image shape.
@@ -479,10 +479,10 @@ def mask_to_bool(
     Returns:
         np.ndarray: A 2D boolean NumPy array
     """
-    
+
     #  Binary Segmentation mask to boolean array
     mask = np.array(mask_data, dtype=np.uint8)
-     
+
 
      # Match mask shape to depth image shape
     if mask.shape != target_shape:
@@ -496,7 +496,7 @@ def mask_to_bool(
 
 
 def apply_mask(
-    depth: np.ndarray, 
+    depth: np.ndarray,
     mask: np.ndarray
 ) -> np.ndarray:
     """Apply a boolean segmentation mask to a depth image.
@@ -531,7 +531,7 @@ def get_3D_point_cloud(
         min_points: Minimum number of valid 3D points required
 
     Returns:
-        np.ndarray: 3D point cloud 
+        np.ndarray: 3D point cloud
     """
 
     v_coords, u_coords = np.nonzero(depth_mm > 0)
@@ -573,16 +573,16 @@ def _calculate_masses(
 ) -> List[FoodMass]:
     """Calculates the consumed mass of each food in a meal.
 
-    Computes the consumed mass (g) of each food in a meal using the food's 
+    Computes the consumed mass (g) of each food in a meal using the food's
     density (g/cm^3) and consumed volume (cm^3).
 
     Args:
         volumes: List of the consumed volume (cm^3) of each food in the meal.
         db: SQLAlchemy database session.
-        
+
     Returns:
         A list containing the consumed mass (g) of each food in the meal.
-        
+
     Raises:
         HTTPException: If a food doesn't exist.
     """
@@ -614,11 +614,11 @@ def _calculate_nutrition(
     Args:
         masses: List of the consumed mass (g) of each food in the meal.
         db: SQLAlchemy database session.
-        
+
     Returns:
-        The nutritional values of the meal and a list containing the nutritional 
+        The nutritional values of the meal and a list containing the nutritional
         values of each food in the meal.
-        
+
     Raises:
         HTTPException: If a food doesn't exist.
     """
@@ -636,11 +636,11 @@ def _calculate_nutrition(
     # Store a mapping from each food's ID to the food itself.
     food_ids = [mass.food_id for mass in masses]
     foods_dict = _fetch_foods_dict(food_ids, db)
-    
+
     # Create a list to store the nutritional values of each food in the meal.
     food_nutrition_list = []
 
-    # Iterate over each FoodMass object. 
+    # Iterate over each FoodMass object.
     for mass in masses:
         # Store the food.
         food = foods_dict[mass.food_id]
@@ -648,10 +648,10 @@ def _calculate_nutrition(
         # Calculate and store the nutritional values of the food.
         food_nutrition = _calculate_food_nutrition(food, mass.mass, nutrients)
         food_nutrition_list.append(food_nutrition)
-    
+
     # Calculate and store the nutritional values of the meal.
     meal_nutrition = _calculate_meal_nutrition(food_nutrition_list, nutrients)
-    
+
     # Return the nutritional values of the meal and its foods.
     return meal_nutrition, food_nutrition_list
 
@@ -669,7 +669,7 @@ def _fetch_foods_dict(food_ids: List[int], db: Session) -> Dict[int, Food]:
     Raises:
         HTTPException: If a food does not exist.
     """
-    
+
     # Fetch the foods.
     foods = db.query(Food).filter(Food.id.in_(food_ids)).all()
 
@@ -696,12 +696,12 @@ def _calculate_food_nutrition(
     nutrients: List[str],
 ) -> FoodNutrition:
     """Calculates the nutritional values of a food from its consumed mass.
-    
+
     Args:
         food: The food.
         mass: The consumed mass (g) of the food.
         nutrients: List of nutrients names.
-        
+
     Returns:
         The nutritional values of the food.
     """
@@ -716,14 +716,14 @@ def _calculate_food_nutrition(
         'food_name': food.food_name,
         'short_name': food.short_name,
     }
-    
+
     # Iterate over each nutrient in the food.
     for nutrient in nutrients:
         # Calculate and store the value of the nutrient in the food.
         value_per_100g = getattr(food, nutrient, None)
         value = None if value_per_100g is None else value_per_100g * mass_factor
         food_nutrition_dict[nutrient] = value
-  
+
     # Return the nutritional values of the food.
     return FoodNutrition(**food_nutrition_dict)
 
@@ -744,30 +744,30 @@ def _calculate_meal_nutrition(
 
     # Create a dictionary to store the nutritional values of the meal.
     meal_nutrition_dict = {'mass': 0.0, **{n: 0.0 for n in nutrients}}
-    
+
     # Create a dictionary to store how many foods contributed to each nutrient.
     nutrient_counts = {nutrient: 0 for nutrient in nutrients}
-    
+
     # Iterate over each food in the meal.
     for food_nutrition in food_nutrition_list:
         # Update the consumed mass of the meal.
         meal_nutrition_dict['mass'] += food_nutrition.mass
-        
+
         # Iterate over each nutrient in the food.
         for nutrient in nutrients:
             # Store the value of the nutrient in the food.
             value = getattr(food_nutrition, nutrient, None)
-            
+
             # Update the value of the nutrient in the meal.
             if value is not None:
                 meal_nutrition_dict[nutrient] += value
                 nutrient_counts[nutrient] += 1
-    
+
     # Iterate over each nutrient in the meal.
     for nutrient in nutrients:
         # Set the value of the nutrient to None if no foods contributed to it.
         if nutrient_counts[nutrient] == 0:
             meal_nutrition_dict[nutrient] = None
-    
+
     # Return the nutritional values of the meal.
     return MealNutrition(**meal_nutrition_dict)

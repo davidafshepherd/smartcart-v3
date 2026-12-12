@@ -9,10 +9,10 @@ dependencies:
   - setuptools=80.9.0
 
   - pip:
-      # PyTorch CUDA 12.1
-      - --extra-index-url https://download.pytorch.org/whl/cu121
-      - torch==2.5.1+cu121
-      - torchvision==0.20.1+cu121
+      # PyTorch CUDA 12.1 CPU
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - torch==2.5.1+cpu
+      - torchvision==0.20.1+cpu
 
       # FastAPI
       - fastapi>=0.121.3,<0.122.0
@@ -28,10 +28,11 @@ dependencies:
       - huggingface-hub>=0.34.0,<1.0
       - transformers>=4.57.3,<5.0.0
 
-      # SAM3
-      - git+https://github.com/facebookresearch/sam3.git
+      # EfficientSAM3 (ships its own modified `sam3` package, replacing upstream)
+      - -e git+https://github.com/SimonZeng7108/efficientsam3.git#egg=efficientsam3
       - einops>=0.8.1,<0.9.0
-      - triton-windows>=3.5.1.post22,<4.0.0
+      - triton-windows>=3.5.1.post22,<4.0.0; sys_platform == "win32"
+      - triton; sys_platform == "linux"
       - decord>=0.6.0,<0.7.0
       - pycocotools>=2.0.11,<3.0.0
       - psutil>=7.1.3,<8.0.0

@@ -19,4 +19,4 @@ DEPTH_FILENAME = "depth.png"
 NUTRITION_CSV_PATH = BACKEND_DIR / "nutrition_dataset.csv"
 
 # Define the path to the SAM3 model weights.
-SAM3_CHECKPOINT_PATH = BACKEND_DIR / "src" / "models" / "sam3" / "sam3.pt"
+SAM3_CHECKPOINT_PATH = BACKEND_DIR / "src" / "models" / "efficient_sam3" / "efficientsam3_efficientvit.pt"
